@@ -1,0 +1,1726 @@
+openapi: 3.0.3
+info:
+  title: API de Gestión de Préstamos y Devoluciones para Bibliotecas Universitarias
+  version: 1.0.0
+  description: |
+    Contrato formal de la API que soporta la circulación de material bibliográfico en una
+    biblioteca universitaria: catálogo de libros, ejemplares físicos, lectores (estudiantes,
+    docentes e investigadores), préstamos, devoluciones y reservas.
+
+    **Enfoque de diseño.** El contrato se elaboró con la metodología *Design-First*: primero se
+    modelan los recursos, los esquemas y las respuestas de error, y después se implementa el
+    servicio a partir de este documento, que actúa como fuente única de verdad.
+
+    **Versionado semántico (SemVer).** \`info.version\` es \`1.0.0\` (MAJOR.MINOR.PATCH). Un cambio
+    incompatible (eliminar un campo, cambiar un tipo o una ruta) incrementa MAJOR y la ruta base
+    pasa a \`/v2\`; añadir funcionalidad compatible incrementa MINOR; correcciones de documentación
+    incrementan PATCH. La versión mayor también se refleja en la ruta (\`/v1\`).
+
+    **Gobernanza.** Todas las rutas usan minúsculas, sustantivos en plural y guiones para separar
+    palabras; los identificadores de ruta usan *snake_case* en minúsculas. Los errores siguen
+    RFC 7807 (*Problem Details for HTTP APIs*) con el tipo de contenido \`application/problem+json\`.
+
+    **Privacidad.** Los campos con datos personales o financieros se marcan con la extensión
+    \`x-sensitive: true\` y describen su política de enmascaramiento en \`x-masking\`. La API nunca
+    devuelve la cédula, el correo ni el teléfono completos a consumidores sin el alcance
+    \`lectores:pii\`, y los importes de multas solo se exponen al propio lector o al personal de
+    circulación.
+  contact:
+    name: Biblioteca Universitaria - Equipo de Integración
+    email: integracion.biblioteca@example.edu.ec
+  license:
+    name: Uso académico
+    url: https://creativecommons.org/licenses/by/4.0/
+servers:
+  - url: https://api.biblioteca.example.edu.ec/v1
+    description: Producción
+  - url: https://sandbox.api.biblioteca.example.edu.ec/v1
+    description: Sandbox para socios e integradores
+tags:
+  - name: libros
+    description: Catálogo bibliográfico (títulos).
+  - name: ejemplares
+    description: Copias físicas de un libro que pueden prestarse.
+  - name: lectores
+    description: Personas habilitadas para usar la biblioteca.
+  - name: prestamos
+    description: Préstamos de ejemplares a lectores.
+  - name: devoluciones
+    description: Devoluciones de préstamos y cálculo de multas por retraso.
+  - name: reservas
+    description: Reservas de títulos sin ejemplares disponibles.
+security:
+  - bearerAuth: []
+paths:
+  /libros:
+    get:
+      tags: [libros]
+      operationId: listarLibros
+      summary: Listar libros del catálogo
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: titulo
+          in: query
+          description: Filtro parcial por título (sin distinguir mayúsculas).
+          schema:
+            type: string
+            maxLength: 200
+        - name: categoria
+          in: query
+          description: Filtro por categoría temática.
+          schema:
+            $ref: '#/components/schemas/CategoriaLibro'
+      responses:
+        '200':
+          description: Página de libros.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibroPaginado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [libros]
+      operationId: crearLibro
+      summary: Registrar un libro en el catálogo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibroEntrada'
+      responses:
+        '201':
+          description: Libro creado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Libro'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: Ya existe un libro con el mismo ISBN.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/isbn-duplicado
+                title: ISBN duplicado
+                status: 409
+                detail: Ya existe un libro registrado con el ISBN 978-9942-00-123-4.
+                instance: /v1/libros
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+  /libros/{libro_id}:
+    parameters:
+      - $ref: '#/components/parameters/LibroId'
+    get:
+      tags: [libros]
+      operationId: obtenerLibro
+      summary: Obtener un libro por su identificador
+      responses:
+        '200':
+          description: Libro encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Libro'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [libros]
+      operationId: reemplazarLibro
+      summary: Reemplazar los datos de un libro
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibroEntrada'
+      responses:
+        '200':
+          description: Libro actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Libro'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El ISBN indicado pertenece a otro libro.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/isbn-duplicado
+                title: ISBN duplicado
+                status: 409
+                detail: El ISBN 978-9942-00-123-4 ya pertenece al libro lib_0007.
+                instance: /v1/libros/lib_0012
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [libros]
+      operationId: eliminarLibro
+      summary: Eliminar un libro del catálogo
+      description: Solo se permite si el libro no tiene ejemplares asociados.
+      responses:
+        '204':
+          description: Libro eliminado.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El libro tiene ejemplares asociados y no puede eliminarse.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/libro-con-ejemplares
+                title: Libro con ejemplares asociados
+                status: 409
+                detail: El libro lib_0012 tiene 4 ejemplares; dé de baja los ejemplares antes de eliminarlo.
+                instance: /v1/libros/lib_0012
+  /ejemplares:
+    get:
+      tags: [ejemplares]
+      operationId: listarEjemplares
+      summary: Listar ejemplares
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: libro_id
+          in: query
+          description: Filtra los ejemplares de un libro.
+          schema:
+            $ref: '#/components/schemas/Identificador'
+        - name: estado
+          in: query
+          description: Filtra por estado de circulación.
+          schema:
+            $ref: '#/components/schemas/EstadoEjemplar'
+      responses:
+        '200':
+          description: Página de ejemplares.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EjemplarPaginado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [ejemplares]
+      operationId: crearEjemplar
+      summary: Registrar un ejemplar físico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EjemplarEntrada'
+      responses:
+        '201':
+          description: Ejemplar creado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ejemplar'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: El código de barras ya está asignado a otro ejemplar.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/codigo-barras-duplicado
+                title: Código de barras duplicado
+                status: 409
+                detail: El código de barras BIB-000451 ya pertenece al ejemplar ej_0451.
+                instance: /v1/ejemplares
+        '422':
+          description: El libro referenciado no existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/referencia-inexistente
+                title: Referencia inexistente
+                status: 422
+                detail: El libro lib_9999 indicado en libro_id no existe.
+                instance: /v1/ejemplares
+  /ejemplares/{ejemplar_id}:
+    parameters:
+      - $ref: '#/components/parameters/EjemplarId'
+    get:
+      tags: [ejemplares]
+      operationId: obtenerEjemplar
+      summary: Obtener un ejemplar por su identificador
+      responses:
+        '200':
+          description: Ejemplar encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ejemplar'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [ejemplares]
+      operationId: reemplazarEjemplar
+      summary: Reemplazar los datos de un ejemplar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EjemplarEntrada'
+      responses:
+        '200':
+          description: Ejemplar actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ejemplar'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El código de barras pertenece a otro ejemplar o el cambio de estado es incompatible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/ejemplar-prestado
+                title: Ejemplar prestado
+                status: 409
+                detail: No se puede marcar como disponible el ejemplar ej_0451 mientras tenga un préstamo activo.
+                instance: /v1/ejemplares/ej_0451
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [ejemplares]
+      operationId: eliminarEjemplar
+      summary: Dar de baja un ejemplar
+      responses:
+        '204':
+          description: Ejemplar eliminado.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El ejemplar está prestado o reservado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/ejemplar-en-circulacion
+                title: Ejemplar en circulación
+                status: 409
+                detail: El ejemplar ej_0451 está prestado hasta 2026-12-30 y no puede darse de baja.
+                instance: /v1/ejemplares/ej_0451
+  /lectores:
+    get:
+      tags: [lectores]
+      operationId: listarLectores
+      summary: Listar lectores
+      description: Los datos personales se devuelven enmascarados salvo que el token tenga el alcance lectores:pii.
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: tipo
+          in: query
+          description: Filtra por tipo de lector.
+          schema:
+            $ref: '#/components/schemas/TipoLector'
+        - name: estado
+          in: query
+          description: Filtra por estado del lector.
+          schema:
+            $ref: '#/components/schemas/EstadoLector'
+      responses:
+        '200':
+          description: Página de lectores con datos personales enmascarados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LectorPaginado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [lectores]
+      operationId: crearLector
+      summary: Registrar un lector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LectorEntrada'
+      responses:
+        '201':
+          description: Lector creado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lector'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: Ya existe un lector con la misma cédula o el mismo correo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/lector-duplicado
+                title: Lector duplicado
+                status: 409
+                detail: Ya existe un lector registrado con la cédula 01******45.
+                instance: /v1/lectores
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+  /lectores/{lector_id}:
+    parameters:
+      - $ref: '#/components/parameters/LectorId'
+    get:
+      tags: [lectores]
+      operationId: obtenerLector
+      summary: Obtener un lector por su identificador
+      responses:
+        '200':
+          description: Lector encontrado, con datos personales enmascarados por defecto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lector'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [lectores]
+      operationId: reemplazarLector
+      summary: Reemplazar los datos de un lector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LectorEntrada'
+      responses:
+        '200':
+          description: Lector actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lector'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: La cédula o el correo ya pertenecen a otro lector.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/lector-duplicado
+                title: Lector duplicado
+                status: 409
+                detail: El correo a***@est.example.edu.ec ya pertenece a otro lector.
+                instance: /v1/lectores/lec_0102
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [lectores]
+      operationId: eliminarLector
+      summary: Eliminar un lector
+      description: Solo se permite si el lector no tiene préstamos activos ni multas pendientes.
+      responses:
+        '204':
+          description: Lector eliminado.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El lector tiene préstamos activos o multas pendientes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/lector-con-obligaciones
+                title: Lector con obligaciones pendientes
+                status: 409
+                detail: El lector lec_0102 tiene 2 préstamos activos y una multa pendiente; no puede eliminarse.
+                instance: /v1/lectores/lec_0102
+  /prestamos:
+    get:
+      tags: [prestamos]
+      operationId: listarPrestamos
+      summary: Listar préstamos
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: lector_id
+          in: query
+          description: Filtra los préstamos de un lector.
+          schema:
+            $ref: '#/components/schemas/Identificador'
+        - name: estado
+          in: query
+          description: Filtra por estado del préstamo.
+          schema:
+            $ref: '#/components/schemas/EstadoPrestamo'
+      responses:
+        '200':
+          description: Página de préstamos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrestamoPaginado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [prestamos]
+      operationId: crearPrestamo
+      summary: Registrar un préstamo
+      description: |
+        Reglas de negocio: el ejemplar debe estar disponible, el lector activo y sin multas
+        pendientes, y no debe superar su límite de préstamos simultáneos (3 estudiantes,
+        5 docentes, 8 investigadores).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrestamoEntrada'
+      responses:
+        '201':
+          description: Préstamo creado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prestamo'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: Conflicto de negocio (ejemplar no disponible o límite de préstamos alcanzado).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                ejemplar_no_disponible:
+                  summary: El ejemplar ya está prestado
+                  value:
+                    type: https://api.biblioteca.example.edu.ec/problemas/ejemplar-no-disponible
+                    title: Ejemplar no disponible
+                    status: 409
+                    detail: El ejemplar ej_0451 está prestado hasta 2026-12-30; puede reservar el título.
+                    instance: /v1/prestamos
+                limite_prestamos_alcanzado:
+                  summary: El lector alcanzó su límite de préstamos
+                  value:
+                    type: https://api.biblioteca.example.edu.ec/problemas/limite-prestamos-alcanzado
+                    title: Límite de préstamos alcanzado
+                    status: 409
+                    detail: El lector lec_0102 (estudiante) ya tiene 3 préstamos activos, su máximo permitido.
+                    instance: /v1/prestamos
+        '422':
+          description: El lector o el ejemplar referenciados no existen, o el lector está suspendido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/lector-suspendido
+                title: Lector suspendido
+                status: 422
+                detail: El lector lec_0102 está suspendido por multas pendientes y no puede recibir préstamos.
+                instance: /v1/prestamos
+  /prestamos/{prestamo_id}:
+    parameters:
+      - $ref: '#/components/parameters/PrestamoId'
+    get:
+      tags: [prestamos]
+      operationId: obtenerPrestamo
+      summary: Obtener un préstamo por su identificador
+      responses:
+        '200':
+          description: Préstamo encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prestamo'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [prestamos]
+      operationId: reemplazarPrestamo
+      summary: Reemplazar los datos de un préstamo (por ejemplo, una renovación)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrestamoActualizacion'
+      responses:
+        '200':
+          description: Préstamo actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prestamo'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: No se puede renovar un préstamo vencido, devuelto o con reservas pendientes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/renovacion-no-permitida
+                title: Renovación no permitida
+                status: 409
+                detail: El título tiene 2 reservas pendientes; el préstamo pre_3001 no puede renovarse.
+                instance: /v1/prestamos/pre_3001
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [prestamos]
+      operationId: eliminarPrestamo
+      summary: Anular un préstamo registrado por error
+      responses:
+        '204':
+          description: Préstamo anulado.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El préstamo ya fue devuelto y forma parte del historial.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/prestamo-devuelto
+                title: Préstamo ya devuelto
+                status: 409
+                detail: El préstamo pre_3001 fue devuelto el 2026-12-20 y no puede anularse.
+                instance: /v1/prestamos/pre_3001
+  /devoluciones:
+    get:
+      tags: [devoluciones]
+      operationId: listarDevoluciones
+      summary: Listar devoluciones
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: prestamo_id
+          in: query
+          description: Filtra la devolución de un préstamo.
+          schema:
+            $ref: '#/components/schemas/Identificador'
+      responses:
+        '200':
+          description: Página de devoluciones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevolucionPaginada'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [devoluciones]
+      operationId: crearDevolucion
+      summary: Registrar la devolución de un préstamo
+      description: Calcula los días de retraso y la multa correspondiente, si aplica.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevolucionEntrada'
+      responses:
+        '201':
+          description: Devolución registrada.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Devolucion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: El préstamo ya fue devuelto.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/devolucion-duplicada
+                title: Devolución duplicada
+                status: 409
+                detail: El préstamo pre_3001 ya tiene registrada la devolución dev_2100.
+                instance: /v1/devoluciones
+        '422':
+          description: El préstamo referenciado no existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/referencia-inexistente
+                title: Referencia inexistente
+                status: 422
+                detail: El préstamo pre_9999 indicado en prestamo_id no existe.
+                instance: /v1/devoluciones
+  /devoluciones/{devolucion_id}:
+    parameters:
+      - $ref: '#/components/parameters/DevolucionId'
+    get:
+      tags: [devoluciones]
+      operationId: obtenerDevolucion
+      summary: Obtener una devolución por su identificador
+      responses:
+        '200':
+          description: Devolución encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Devolucion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [devoluciones]
+      operationId: reemplazarDevolucion
+      summary: Corregir los datos de una devolución
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevolucionActualizacion'
+      responses:
+        '200':
+          description: Devolución actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Devolucion'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: La multa asociada ya fue pagada y la devolución no puede modificarse.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/multa-pagada
+                title: Multa ya pagada
+                status: 409
+                detail: La multa de la devolución dev_2100 ya fue pagada; registre un ajuste contable.
+                instance: /v1/devoluciones/dev_2100
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [devoluciones]
+      operationId: eliminarDevolucion
+      summary: Anular una devolución registrada por error
+      responses:
+        '204':
+          description: Devolución anulada.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: La devolución tiene una multa pagada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/multa-pagada
+                title: Multa ya pagada
+                status: 409
+                detail: La devolución dev_2100 tiene una multa pagada y no puede anularse.
+                instance: /v1/devoluciones/dev_2100
+  /reservas:
+    get:
+      tags: [reservas]
+      operationId: listarReservas
+      summary: Listar reservas
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+        - name: estado
+          in: query
+          description: Filtra por estado de la reserva.
+          schema:
+            $ref: '#/components/schemas/EstadoReserva'
+      responses:
+        '200':
+          description: Página de reservas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservaPaginada'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    post:
+      tags: [reservas]
+      operationId: crearReserva
+      summary: Reservar un título
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservaEntrada'
+      responses:
+        '201':
+          description: Reserva creada.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reserva'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: El lector ya tiene una reserva activa del mismo título o hay ejemplares disponibles.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/reserva-duplicada
+                title: Reserva duplicada
+                status: 409
+                detail: El lector lec_0102 ya tiene la reserva activa res_0500 para el libro lib_0012.
+                instance: /v1/reservas
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+  /reservas/{reserva_id}:
+    parameters:
+      - $ref: '#/components/parameters/ReservaId'
+    get:
+      tags: [reservas]
+      operationId: obtenerReserva
+      summary: Obtener una reserva por su identificador
+      responses:
+        '200':
+          description: Reserva encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reserva'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    put:
+      tags: [reservas]
+      operationId: reemplazarReserva
+      summary: Reemplazar los datos de una reserva
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservaActualizacion'
+      responses:
+        '200':
+          description: Reserva actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reserva'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: La reserva ya fue atendida o expiró.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.biblioteca.example.edu.ec/problemas/reserva-cerrada
+                title: Reserva cerrada
+                status: 409
+                detail: La reserva res_0500 expiró el 2026-12-22 y no puede modificarse.
+                instance: /v1/reservas/res_0500
+        '422':
+          $ref: '#/components/responses/EntidadNoProcesable'
+    delete:
+      tags: [reservas]
+      operationId: eliminarReserva
+      summary: Cancelar una reserva
+      responses:
+        '204':
+          description: Reserva cancelada.
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Token JWT emitido por el proveedor de identidad institucional (OAuth 2.0). Los alcances
+        (\`scope\`) controlan el acceso: \`catalogo:leer\`, \`circulacion:escribir\`, \`lectores:pii\`
+        (ver datos personales sin enmascarar) y \`multas:leer\`.
+  headers:
+    Location:
+      description: URI del recurso creado.
+      schema:
+        type: string
+        format: uri-reference
+        example: /v1/prestamos/pre_3001
+  parameters:
+    Pagina:
+      name: pagina
+      in: query
+      description: Número de página, empezando en 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+        example: 1
+    TamanoPagina:
+      name: tamano_pagina
+      in: query
+      description: Cantidad de elementos por página (máximo 100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+        example: 20
+    LibroId:
+      name: libro_id
+      in: path
+      required: true
+      description: Identificador del libro.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: lib_0012
+    EjemplarId:
+      name: ejemplar_id
+      in: path
+      required: true
+      description: Identificador del ejemplar.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: ej_0451
+    LectorId:
+      name: lector_id
+      in: path
+      required: true
+      description: Identificador del lector.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: lec_0102
+    PrestamoId:
+      name: prestamo_id
+      in: path
+      required: true
+      description: Identificador del préstamo.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: pre_3001
+    DevolucionId:
+      name: devolucion_id
+      in: path
+      required: true
+      description: Identificador de la devolución.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: dev_2100
+    ReservaId:
+      name: reserva_id
+      in: path
+      required: true
+      description: Identificador de la reserva.
+      schema:
+        $ref: '#/components/schemas/Identificador'
+      example: res_0500
+  responses:
+    SolicitudInvalida:
+      description: La solicitud está mal formada o un parámetro no cumple el formato esperado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.biblioteca.example.edu.ec/problemas/solicitud-invalida
+            title: Solicitud inválida
+            status: 400
+            detail: El parámetro tamano_pagina debe ser un entero entre 1 y 100.
+            instance: /v1/prestamos?tamano_pagina=500
+    NoAutenticado:
+      description: Falta el token JWT o es inválido o expiró.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.biblioteca.example.edu.ec/problemas/no-autenticado
+            title: No autenticado
+            status: 401
+            detail: El token de acceso expiró; solicite uno nuevo al proveedor de identidad.
+            instance: /v1/lectores
+    Prohibido:
+      description: El token es válido pero no tiene el alcance requerido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.biblioteca.example.edu.ec/problemas/permiso-insuficiente
+            title: Permiso insuficiente
+            status: 403
+            detail: El token no tiene el alcance circulacion:escribir.
+            instance: /v1/prestamos
+    NoEncontrado:
+      description: El recurso solicitado no existe.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.biblioteca.example.edu.ec/problemas/recurso-no-encontrado
+            title: Recurso no encontrado
+            status: 404
+            detail: No existe un recurso con el identificador indicado.
+            instance: /v1/prestamos/pre_9999
+    EntidadNoProcesable:
+      description: El JSON es sintácticamente válido pero incumple reglas de validación.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.biblioteca.example.edu.ec/problemas/validacion
+            title: Error de validación
+            status: 422
+            detail: Uno o más campos no cumplen las reglas del contrato.
+            instance: /v1/lectores
+            errores:
+              - campo: correo
+                mensaje: Debe ser un correo electrónico válido.
+              - campo: cedula
+                mensaje: Debe tener exactamente 10 dígitos.
+  schemas:
+    Identificador:
+      type: string
+      description: Identificador opaco del recurso (prefijo y número).
+      pattern: '^[a-z]{2,3}_[0-9]{4,}$'
+      maxLength: 20
+      example: pre_3001
+    Problem:
+      type: object
+      description: |
+        Detalle de problema según RFC 7807. \`type\` es una URI que identifica el tipo de problema,
+        \`title\` un resumen legible y estable, \`status\` el código HTTP, \`detail\` una explicación
+        específica de esta ocurrencia e \`instance\` la URI de la ocurrencia. Los mensajes nunca
+        incluyen datos personales completos.
+      additionalProperties: false
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI que identifica el tipo de problema.
+          example: https://api.biblioteca.example.edu.ec/problemas/ejemplar-no-disponible
+        title:
+          type: string
+          description: Resumen corto y estable del tipo de problema.
+          example: Ejemplar no disponible
+        status:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+          description: Código de estado HTTP.
+          example: 409
+        detail:
+          type: string
+          description: Explicación específica de esta ocurrencia.
+          example: El ejemplar ej_0451 está prestado hasta 2026-12-30; puede reservar el título.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI de la ocurrencia concreta del problema.
+          example: /v1/prestamos
+        errores:
+          type: array
+          description: Extensión opcional con los errores de validación por campo (422).
+          items:
+            $ref: '#/components/schemas/ErrorCampo'
+    ErrorCampo:
+      type: object
+      additionalProperties: false
+      required: [campo, mensaje]
+      properties:
+        campo:
+          type: string
+          example: correo
+        mensaje:
+          type: string
+          example: Debe ser un correo electrónico válido.
+    Paginacion:
+      type: object
+      description: Metadatos de paginación.
+      additionalProperties: false
+      required: [pagina, tamano_pagina, total_elementos, total_paginas]
+      properties:
+        pagina:
+          type: integer
+          minimum: 1
+          example: 1
+        tamano_pagina:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total_elementos:
+          type: integer
+          minimum: 0
+          example: 134
+        total_paginas:
+          type: integer
+          minimum: 0
+          example: 7
+    CategoriaLibro:
+      type: string
+      enum: [ciencias, ingenieria, salud, ciencias_sociales, humanidades, referencia]
+      example: ingenieria
+    EstadoEjemplar:
+      type: string
+      enum: [disponible, prestado, reservado, en_reparacion, dado_de_baja]
+      example: disponible
+    TipoLector:
+      type: string
+      enum: [estudiante, docente, investigador, administrativo]
+      example: estudiante
+    EstadoLector:
+      type: string
+      enum: [activo, suspendido, inactivo]
+      example: activo
+    EstadoPrestamo:
+      type: string
+      enum: [activo, vencido, devuelto, anulado]
+      example: activo
+    EstadoDevolucion:
+      type: string
+      enum: [a_tiempo, con_retraso, con_danio]
+      example: con_retraso
+    EstadoMulta:
+      type: string
+      enum: [pendiente, pagada, condonada]
+      example: pendiente
+    EstadoReserva:
+      type: string
+      enum: [pendiente, disponible_para_retiro, atendida, cancelada, expirada]
+      example: pendiente
+    LibroEntrada:
+      type: object
+      additionalProperties: false
+      required: [isbn, titulo, autores, categoria]
+      properties:
+        isbn:
+          type: string
+          description: ISBN-10 o ISBN-13, con o sin guiones.
+          pattern: '^(97[89][- ]?)?[0-9][- 0-9]{8,15}[0-9Xx]$'
+          example: 978-9942-00-123-4
+        titulo:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: Diseño de APIs REST
+        autores:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 150
+          example: [Ana Pérez, Luis Mora]
+        editorial:
+          type: string
+          maxLength: 150
+          example: Editorial Universitaria
+        anio_publicacion:
+          type: integer
+          minimum: 1450
+          maximum: 2100
+          example: 2023
+        categoria:
+          $ref: '#/components/schemas/CategoriaLibro'
+    Libro:
+      allOf:
+        - $ref: '#/components/schemas/LibroEntrada'
+        - type: object
+          additionalProperties: false
+          required: [id, ejemplares_disponibles]
+          properties:
+            id:
+              $ref: '#/components/schemas/Identificador'
+            ejemplares_disponibles:
+              type: integer
+              minimum: 0
+              description: Número de ejemplares disponibles para préstamo.
+              example: 2
+    LibroPaginado:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Libro'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
+    EjemplarEntrada:
+      type: object
+      additionalProperties: false
+      required: [libro_id, codigo_barras, ubicacion]
+      properties:
+        libro_id:
+          $ref: '#/components/schemas/Identificador'
+        codigo_barras:
+          type: string
+          pattern: '^BIB-[0-9]{6}$'
+          example: BIB-000451
+        ubicacion:
+          type: string
+          description: Estantería o sala donde se guarda el ejemplar.
+          maxLength: 100
+          example: Sala A - Estante 12
+        estado:
+          $ref: '#/components/schemas/EstadoEjemplar'
+    Ejemplar:
+      allOf:
+        - $ref: '#/components/schemas/EjemplarEntrada'
+        - type: object
+          additionalProperties: false
+          required: [id, estado]
+          properties:
+            id:
+              $ref: '#/components/schemas/Identificador'
+    EjemplarPaginado:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ejemplar'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
+    LectorEntrada:
+      type: object
+      additionalProperties: false
+      required: [cedula, nombres, apellidos, correo, tipo]
+      properties:
+        cedula:
+          type: string
+          description: Cédula de identidad ecuatoriana (10 dígitos). Solo se acepta en la entrada.
+          pattern: '^[0-9]{10}$'
+          writeOnly: true
+          x-sensitive: true
+          x-masking: >-
+            Se almacena cifrada (AES-256) y se devuelve enmascarada mostrando solo los dos primeros
+            y los dos últimos dígitos (01******45). El valor completo solo se acepta al crear o
+            actualizar.
+          example: '0102030445'
+        nombres:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: María Fernanda
+        apellidos:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: López Andrade
+        correo:
+          type: string
+          format: email
+          maxLength: 150
+          x-sensitive: true
+          x-masking: >-
+            Se devuelve enmascarado conservando la primera letra y el dominio (m***@est.example.edu.ec),
+            salvo para el propio lector o tokens con alcance lectores:pii.
+          example: maria.lopez@est.example.edu.ec
+        telefono:
+          type: string
+          pattern: '^\+?[0-9]{7,15}$'
+          x-sensitive: true
+          x-masking: Se devuelve enmascarado mostrando solo los últimos 3 dígitos (*******321).
+          example: '+593987654321'
+        tipo:
+          $ref: '#/components/schemas/TipoLector'
+        estado:
+          $ref: '#/components/schemas/EstadoLector'
+    Lector:
+      type: object
+      description: Representación de salida de un lector, con los datos personales enmascarados.
+      additionalProperties: false
+      required: [id, cedula_enmascarada, nombres, apellidos, correo_enmascarado, tipo, estado]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identificador'
+        cedula_enmascarada:
+          type: string
+          description: Cédula enmascarada. Nunca se devuelve el valor completo.
+          pattern: '^[0-9]{2}\*{6}[0-9]{2}$'
+          x-sensitive: true
+          x-masking: Dos primeros y dos últimos dígitos visibles; el resto se sustituye por asteriscos.
+          example: 01******45
+        nombres:
+          type: string
+          example: María Fernanda
+        apellidos:
+          type: string
+          example: López Andrade
+        correo_enmascarado:
+          type: string
+          x-sensitive: true
+          x-masking: Primera letra del usuario visible; el resto se sustituye por asteriscos.
+          example: m***@est.example.edu.ec
+        telefono_enmascarado:
+          type: string
+          x-sensitive: true
+          x-masking: Solo se muestran los últimos 3 dígitos.
+          example: '*******321'
+        tipo:
+          $ref: '#/components/schemas/TipoLector'
+        estado:
+          $ref: '#/components/schemas/EstadoLector'
+        prestamos_activos:
+          type: integer
+          minimum: 0
+          example: 1
+        multa_pendiente:
+          $ref: '#/components/schemas/Importe'
+    LectorPaginado:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lector'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
+    Importe:
+      type: object
+      description: Importe monetario en dólares estadounidenses.
+      additionalProperties: false
+      required: [valor, moneda]
+      x-sensitive: true
+      x-masking: >-
+        Dato financiero: solo se expone al propio lector y al personal de circulación o caja;
+        en listados para otros consumidores se omite y en los registros de auditoría se reemplaza
+        por ***.**
+      properties:
+        valor:
+          type: number
+          format: double
+          minimum: 0
+          multipleOf: 0.01
+          example: 1.5
+        moneda:
+          type: string
+          enum: [USD]
+          example: USD
+    PrestamoEntrada:
+      type: object
+      additionalProperties: false
+      required: [lector_id, ejemplar_id]
+      properties:
+        lector_id:
+          $ref: '#/components/schemas/Identificador'
+        ejemplar_id:
+          $ref: '#/components/schemas/Identificador'
+        dias_prestamo:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 15
+          description: Duración del préstamo en días.
+          example: 15
+    PrestamoActualizacion:
+      type: object
+      additionalProperties: false
+      required: [fecha_vencimiento]
+      properties:
+        fecha_vencimiento:
+          type: string
+          format: date
+          description: Nueva fecha de vencimiento (renovación).
+          example: '2027-01-14'
+        observaciones:
+          type: string
+          maxLength: 500
+          example: Renovación solicitada por el lector.
+    Prestamo:
+      type: object
+      additionalProperties: false
+      required: [id, lector_id, ejemplar_id, fecha_prestamo, fecha_vencimiento, estado, renovaciones]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identificador'
+        lector_id:
+          $ref: '#/components/schemas/Identificador'
+        ejemplar_id:
+          $ref: '#/components/schemas/Identificador'
+        fecha_prestamo:
+          type: string
+          format: date
+          example: '2026-12-15'
+        fecha_vencimiento:
+          type: string
+          format: date
+          example: '2026-12-30'
+        estado:
+          $ref: '#/components/schemas/EstadoPrestamo'
+        renovaciones:
+          type: integer
+          minimum: 0
+          maximum: 2
+          example: 0
+        observaciones:
+          type: string
+          maxLength: 500
+    PrestamoPaginado:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Prestamo'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
+    DevolucionEntrada:
+      type: object
+      additionalProperties: false
+      required: [prestamo_id, fecha_devolucion]
+      properties:
+        prestamo_id:
+          $ref: '#/components/schemas/Identificador'
+        fecha_devolucion:
+          type: string
+          format: date
+          example: '2027-01-03'
+        estado_ejemplar:
+          type: string
+          enum: [bueno, daniado, perdido]
+          default: bueno
+          example: bueno
+    DevolucionActualizacion:
+      type: object
+      additionalProperties: false
+      required: [fecha_devolucion, estado_ejemplar]
+      properties:
+        fecha_devolucion:
+          type: string
+          format: date
+          example: '2027-01-03'
+        estado_ejemplar:
+          type: string
+          enum: [bueno, daniado, perdido]
+          example: bueno
+        observaciones:
+          type: string
+          maxLength: 500
+    Multa:
+      type: object
+      description: Multa generada por retraso, daño o pérdida.
+      additionalProperties: false
+      required: [dias_retraso, importe, estado]
+      x-sensitive: true
+      x-masking: >-
+        Dato financiero asociado a una persona: solo visible para el propio lector y el personal
+        autorizado; nunca se incluye en notificaciones ni en registros de auditoría en claro.
+      properties:
+        dias_retraso:
+          type: integer
+          minimum: 0
+          example: 4
+        importe:
+          $ref: '#/components/schemas/Importe'
+        estado:
+          $ref: '#/components/schemas/EstadoMulta'
+        referencia_pago:
+          type: string
+          description: Referencia del pago de la multa, si fue pagada.
+          maxLength: 40
+          x-sensitive: true
+          x-masking: Se muestra solo los últimos 4 caracteres (****7A2F).
+          example: '****7A2F'
+    Devolucion:
+      type: object
+      additionalProperties: false
+      required: [id, prestamo_id, fecha_devolucion, estado]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identificador'
+        prestamo_id:
+          $ref: '#/components/schemas/Identificador'
+        fecha_devolucion:
+          type: string
+          format: date
+          example: '2027-01-03'
+        estado:
+          $ref: '#/components/schemas/EstadoDevolucion'
+        multa:
+          $ref: '#/components/schemas/Multa'
+        observaciones:
+          type: string
+          maxLength: 500
+    DevolucionPaginada:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Devolucion'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
+    ReservaEntrada:
+      type: object
+      additionalProperties: false
+      required: [lector_id, libro_id]
+      properties:
+        lector_id:
+          $ref: '#/components/schemas/Identificador'
+        libro_id:
+          $ref: '#/components/schemas/Identificador'
+    ReservaActualizacion:
+      type: object
+      additionalProperties: false
+      required: [estado]
+      properties:
+        estado:
+          $ref: '#/components/schemas/EstadoReserva'
+    Reserva:
+      type: object
+      additionalProperties: false
+      required: [id, lector_id, libro_id, fecha_reserva, estado, posicion_cola]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identificador'
+        lector_id:
+          $ref: '#/components/schemas/Identificador'
+        libro_id:
+          $ref: '#/components/schemas/Identificador'
+        fecha_reserva:
+          type: string
+          format: date-time
+          example: '2026-12-20T14:30:00-05:00'
+        fecha_expiracion:
+          type: string
+          format: date
+          description: Fecha límite para retirar el ejemplar cuando la reserva está disponible.
+          example: '2026-12-29'
+        estado:
+          $ref: '#/components/schemas/EstadoReserva'
+        posicion_cola:
+          type: integer
+          minimum: 0
+          example: 1
+    ReservaPaginada:
+      type: object
+      additionalProperties: false
+      required: [datos, paginacion]
+      properties:
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reserva'
+        paginacion:
+          $ref: '#/components/schemas/Paginacion'
