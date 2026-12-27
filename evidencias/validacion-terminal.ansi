@@ -1,0 +1,16 @@
+[1;32mhenry@ups[0m:[1;34m~/api-prestamos-biblioteca-u1[0m$ yamllint --version
+yamllint 1.38.0
+[1;32mhenry@ups[0m:[1;34m~/api-prestamos-biblioteca-u1[0m$ yamllint -f colored -c .yamllint openapi.yaml; echo $?
+0
+[1;32mhenry@ups[0m:[1;34m~/api-prestamos-biblioteca-u1[0m$ npx @redocly/cli lint openapi.yaml; echo $?
+No configurations were provided -- using built in [34mrecommended[39m configuration by default.
+
+[90mvalidating openapi.yaml...
+[39m[90mopenapi.yaml: validated in 90ms
+
+[39m[32mWoohoo! Your API description is valid. 🎉
+[39m
+0
+[1;32mhenry@ups[0m:[1;34m~/api-prestamos-biblioteca-u1[0m$ npx swagger-cli validate openapi.yaml; echo $?
+openapi.yaml is valid
+0
